@@ -16,3 +16,11 @@ def test_empty_model_message_is_rejected():
 
     with pytest.raises(ValueError, match="empty response"):
         message_text(Empty())  # type: ignore[arg-type]
+
+
+def test_blank_model_text_is_rejected():
+    class Blank:
+        content = [type("Block", (), {"text": "   "})()]
+
+    with pytest.raises(ValueError, match="non-text"):
+        message_text(Blank())  # type: ignore[arg-type]

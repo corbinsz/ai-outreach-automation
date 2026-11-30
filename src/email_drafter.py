@@ -2,65 +2,84 @@
 
 Tone is a closed set so the UI and the prompt cannot drift apart. The
 sign-off uses the configured sender name and does not invent a company.
+A weak draft can be rewritten once. That rewrite is still a draft.
 """
 
+from __future__ import annotations
+
 import logging
+from typing import TYPE_CHECKING
 
 import anthropic
+
+if TYPE_CHECKING:
+    from src.draft_eval import DraftScore
 
 from src.config import require_anthropic_api_key
 from src.llm_client import create_message, message_text
 from src.llm_json import parse_llm_json
 from src.models import DEFAULT_MODEL, EmailDraft, NeedAnalysis, resolve_sender_name
+from src.prompts import (
+    EMAIL_REPAIR_PROMPT,
+    EMAIL_SYSTEM_PROMPT,
+    EMAIL_USER_PROMPT,
+    PROMPT_VERSION,
+    TONE_DESCRIPTIONS,
+)
 
 logger = logging.getLogger(__name__)
 
-TONE_DESCRIPTIONS = {
-    "professional": "Professional and polished. Business-appropriate language, clear and direct.",
-    "conversational": "Friendly and conversational. Warm but still professional. Like talking to a smart colleague.",
-    "bold": "Confident and bold. Direct, slightly provocative, pattern-interrupting. Stands out in an inbox.",
-    "consultative": "Thoughtful and consultative. Lead with insights and questions. Position as a strategic advisor.",
-}
+# Checks a second call can realistically fix. Length and invented digits are
+# still scored when choosing which draft to keep. They do not, by themselves,
+# spend another model call.
+_REPAIRABLE = ("fact_citation", "banned_phrase", "personalization", "clear_ask")
+_MAX_PAGE_CHARS = 8000
 
-EMAIL_SYSTEM_PROMPT = """You are an expert cold email copywriter. You write one outreach email for the sender named in the request.
 
-You write outreach emails that:
-- Feel personally written, not templated or mass-produced
-- Reference specific details from the prospect's website to show the research
-- Lead with an observation or insight, not a sales pitch
-- Stay concise (under 200 words for the body)
-- Have a single, clear call to action
-- Use a subject line that is specific but not clickbait (under 60 characters)
+def _draft_from_prompt(
+    client: anthropic.Anthropic,
+    model: str,
+    user_prompt: str,
+    tone: str,
+) -> EmailDraft:
+    message = create_message(client, model, EMAIL_SYSTEM_PROMPT, user_prompt, max_tokens=1000)
+    data = parse_llm_json(message_text(message))
+    return EmailDraft(
+        subject=data["subject"],
+        body=data["body"],
+        tone=tone,
+        prompt_version=PROMPT_VERSION,
+        model=model,
+    )
 
-Sign off with the sender name you are given. Do not invent a company, product, or team name."""
 
-EMAIL_USER_PROMPT = """Write a personalized cold outreach email based on this prospect analysis.
+def _page_for_review(analysis: NeedAnalysis, page_text: str) -> str:
+    """Prefer the scraped page. Fall back to quotes the notes already copied."""
+    text = page_text.strip()
+    if text:
+        return text[:_MAX_PAGE_CHARS]
+    quotes = "\n".join(item.quote.strip() for item in analysis.evidence if item.quote.strip())
+    return quotes[:_MAX_PAGE_CHARS]
 
-**Prospect Analysis:**
-{analysis_json}
 
-**Tone/Style:** {tone}
-{tone_description}
+def _review_draft(analysis: NeedAnalysis, draft: EmailDraft, page_text: str) -> DraftScore | None:
+    """Score one draft. None when there is no page text to score against."""
+    from src.draft_eval import score_review
 
-**Sender Name:** {sender_name}
+    text = _page_for_review(analysis, page_text)
+    if not text:
+        return None
+    return score_review(
+        company=analysis.company_name,
+        page_text=text,
+        subject=draft.subject,
+        body=draft.body,
+        tone=draft.tone,
+    )
 
----
 
-Return a JSON object with exactly these fields:
-
-{{
-  "subject": "Email subject line (under 60 chars, no quotes)",
-  "body": "The full email body. Use \\n for line breaks. Start with a personalized opener that references something specific from their website. Include the value proposition. End with a clear CTA (suggest a brief call/meeting). Sign off with the sender name."
-}}
-
-Guidelines:
-- NEVER start with "I hope this email finds you well" or similar cliches.
-- NEVER start with "I noticed your company..." — be more creative.
-- DO reference a specific detail from their website (a service, a recent post, their mission, etc.).
-- DO tie the note to a specific detail on their site so the offer feels like a natural next step.
-- Keep paragraphs short (2-3 sentences max).
-- The CTA should be low-friction (e.g., "Worth a 15-minute chat?" not "Schedule a demo").
-- Return ONLY the JSON object, no markdown formatting or code blocks."""
+def _passed_count(score: DraftScore) -> int:
+    return sum(1 for check in score.checks if check.passed)
 
 
 def draft_email(
@@ -69,8 +88,14 @@ def draft_email(
     sender_name: str | None = None,
     tone: str = "professional",
     model: str = DEFAULT_MODEL,
+    page_text: str = "",
 ) -> EmailDraft:
-    """Write one draft. An unknown tone falls back to professional rather than failing closed."""
+    """Write one draft. An unknown tone falls back to professional rather than failing closed.
+
+    When the page text is available and the draft misses a check a rewrite can
+    fix, ask once more and keep the draft that passes more checks. The extra
+    call still returns a draft. It does not send mail.
+    """
     api_key = require_anthropic_api_key(api_key)
     sender_name = resolve_sender_name(sender_name)
     client = anthropic.Anthropic(api_key=api_key)
@@ -83,14 +108,27 @@ def draft_email(
         sender_name=sender_name,
     )
 
-    logger.info("Generating email draft (tone: %s)...", tone)
-    message = create_message(client, model, EMAIL_SYSTEM_PROMPT, user_prompt, max_tokens=1000)
-    data = parse_llm_json(message_text(message))
+    logger.info("Generating email draft (tone: %s, prompt %s)...", tone, PROMPT_VERSION)
+    draft = _draft_from_prompt(client, model, user_prompt, tone)
+    score = _review_draft(analysis, draft, page_text)
+    if score is None or not any(not score.passed(key) for key in _REPAIRABLE):
+        logger.info('Email draft generated: "%s"', draft.subject)
+        return draft
 
-    draft = EmailDraft(
-        subject=data["subject"],
-        body=data["body"],
+    misses = ", ".join(check.label for check in score.checks if not check.passed)
+    logger.info("Draft missed %s. Asking once more.", misses)
+    repair_prompt = EMAIL_REPAIR_PROMPT.format(
+        misses=misses,
         tone=tone,
+        tone_description=tone_desc,
+        sender_name=sender_name,
+        page_text=_page_for_review(analysis, page_text),
+        subject=draft.subject,
+        body=draft.body,
     )
+    repaired = _draft_from_prompt(client, model, repair_prompt, tone)
+    repaired_score = _review_draft(analysis, repaired, page_text)
+    if repaired_score is not None and _passed_count(repaired_score) > _passed_count(score):
+        draft = repaired
     logger.info('Email draft generated: "%s"', draft.subject)
     return draft

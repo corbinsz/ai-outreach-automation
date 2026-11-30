@@ -5,7 +5,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from src.email_drafter import EMAIL_SYSTEM_PROMPT, TONE_DESCRIPTIONS, draft_email
-from src.models import EmailDraft, NeedAnalysis
+from src.models import DEFAULT_MODEL, EmailDraft, NeedAnalysis, PageEvidence
+from src.prompts import PROMPT_VERSION
 
 VALID_DRAFT_JSON = json.dumps(
     {
@@ -48,6 +49,8 @@ class TestDraftEmail:
         assert isinstance(result, EmailDraft)
         assert "QA" in result.subject
         assert "Acme" in result.body
+        assert result.prompt_version == PROMPT_VERSION
+        assert result.model == DEFAULT_MODEL
 
     @patch("src.email_drafter.anthropic.Anthropic")
     def test_markdown_wrapped_response(self, mock_client_cls):
@@ -135,6 +138,99 @@ class TestDraftEmail:
         assert client.messages.create.call_count == 2
 
 
+_PAGE = "Acme builds precision manufacturing widgets for regional plants."
+_GOOD_BODY = (
+    "Hi,\n\nAcme builds precision manufacturing widgets for regional plants. "
+    "That line is specific enough to start from, and I would want to hear which "
+    "part of the work is still manual before suggesting any change at all. "
+    "A short note is better than a template.\n\nWorth a 15-minute chat?\n\nAda Example"
+)
+
+
+def _draft_json(subject: str, body: str) -> str:
+    return json.dumps({"subject": subject, "body": body})
+
+
+class TestDraftRepair:
+    @patch("src.email_drafter.anthropic.Anthropic")
+    def test_a_draft_that_already_passes_is_not_rewritten(self, mock_client_cls):
+        client = MagicMock()
+        client.messages.create.return_value = _mock_claude_response(
+            _draft_json("Precision widgets", _GOOD_BODY)
+        )
+        mock_client_cls.return_value = client
+
+        result = draft_email(_make_analysis(), api_key="test-key", page_text=_PAGE)
+
+        assert "Acme" in result.body
+        assert client.messages.create.call_count == 1
+
+    @patch("src.email_drafter.anthropic.Anthropic")
+    def test_a_failed_draft_is_rewritten_once_and_not_sent(self, mock_client_cls):
+        client = MagicMock()
+        client.messages.create.side_effect = [
+            _mock_claude_response(
+                _draft_json(
+                    "Hello",
+                    "I hope this email finds you well.\n\nWorth a 15-minute chat?\n\nAda",
+                )
+            ),
+            _mock_claude_response(_draft_json("Precision widgets", _GOOD_BODY)),
+        ]
+        mock_client_cls.return_value = client
+
+        result = draft_email(_make_analysis(), api_key="test-key", page_text=_PAGE)
+
+        assert "precision manufacturing widgets" in result.body
+        assert client.messages.create.call_count == 2
+        assert (
+            "failed these checks"
+            in client.messages.create.call_args.kwargs["messages"][0]["content"]
+        )
+
+    @patch("src.email_drafter.anthropic.Anthropic")
+    def test_a_rewrite_that_does_not_improve_the_score_is_discarded(self, mock_client_cls):
+        client = MagicMock()
+        client.messages.create.side_effect = [
+            _mock_claude_response(
+                _draft_json("Keep me", "Hello there.\n\nWorth a 15-minute chat?\n\nAda")
+            ),
+            _mock_claude_response(
+                _draft_json("Replace me", "Hello again.\n\nWorth a 15-minute chat?\n\nAda")
+            ),
+        ]
+        mock_client_cls.return_value = client
+
+        result = draft_email(_make_analysis(), api_key="test-key", page_text=_PAGE)
+
+        assert result.subject == "Keep me"
+        assert client.messages.create.call_count == 2
+
+    @patch("src.email_drafter.anthropic.Anthropic")
+    def test_quotes_in_the_notes_are_enough_to_score_a_rewrite(self, mock_client_cls):
+        analysis = _make_analysis()
+        analysis.evidence.append(
+            PageEvidence(
+                claim="They build widgets.",
+                quote="precision manufacturing widgets for regional plants",
+            )
+        )
+        client = MagicMock()
+        client.messages.create.side_effect = [
+            _mock_claude_response(
+                _draft_json("Hello", "Generic note.\n\nWorth a 15-minute chat?\n\nAda")
+            ),
+            _mock_claude_response(_draft_json("Precision widgets", _GOOD_BODY)),
+        ]
+        mock_client_cls.return_value = client
+
+        result = draft_email(analysis, api_key="test-key")
+
+        assert "Acme" in result.body
+        repair = client.messages.create.call_args_list[1].kwargs["messages"][0]["content"]
+        assert "precision manufacturing widgets for regional plants" in repair
+
+
 class TestToneDescriptions:
     def test_all_tones_exist(self):
         for tone in ["professional", "conversational", "bold", "consultative"]:
@@ -145,3 +241,4 @@ class TestToneDescriptions:
         lowered = EMAIL_SYSTEM_PROMPT.lower()
         assert "200 words" in EMAIL_SYSTEM_PROMPT or "concise" in lowered
         assert "sender" in lowered
+        assert "different company" in lowered
