@@ -16,8 +16,7 @@ from pathlib import Path
 
 from src.confirm_gate import GateReport, measure_confirm_gate
 from src.demo import DEMO_COMPANIES, demo_analysis, demo_draft, demo_scrape
-from src.email_drafter import TONE_DESCRIPTIONS
-from src.prompts import PROMPT_VERSION
+from src.prompts import PROMPT_VERSION, TONE_DESCRIPTIONS
 from src.scraper import _extract_text
 
 logger = logging.getLogger(__name__)
@@ -55,6 +54,17 @@ BANNED_PHRASES: tuple[str, ...] = (
 # The drafter prompt asks for a low-friction 15-minute chat. That duration is
 # the ask, not a claim about the company, so those digits are not "invented".
 _ASK_DURATION = re.compile(r"\b15(?:-|\s)?minutes?\b", re.IGNORECASE)
+# "one" is too common ("one definition") to treat as an invented quantity.
+_WORD_NUMBERS = (
+    "two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+    "twenty|thirty|forty|fifty|hundred"
+)
+_WORD_UNITS = "percent|weeks|months|years|days|hours|customers|employees|patients|minutes"
+_WORD_QUANTITY = re.compile(
+    rf"\b(?:{_WORD_NUMBERS})\s+(?:{_WORD_UNITS})\b",
+    re.IGNORECASE,
+)
+_ASK_WORD_DURATION = re.compile(r"\bfifteen\s+minutes?\b", re.IGNORECASE)
 # Singular and plural. "15 minutes" is an ask. "calls" in "after-hours calls"
 # is not, unless that same line also asks a question.
 _ASK_PATTERNS: tuple[str, ...] = (
@@ -348,13 +358,24 @@ def _check_banned(case: EvalCase) -> CheckResult:
 
 
 def invented_numbers(draft_text: str, page_text: str) -> tuple[str, ...]:
-    """Digit strings in the draft that are neither on the page nor the 15-minute ask."""
+    """Quantities in the draft that are neither on the page nor the 15-minute ask.
+
+    Digits are checked as digit strings. A spelled quantity is checked only
+    when a number-word is followed by a unit, such as "six weeks" or
+    "forty percent". "one" is not in that list. "fifteen minutes" is the
+    same ask as "15 minutes".
+    """
     page_numbers = set(_NUMBER.findall(page_text))
-    without_ask = _ASK_DURATION.sub(" ", draft_text)
+    page = page_text.lower()
+    without_ask = _ASK_WORD_DURATION.sub(" ", _ASK_DURATION.sub(" ", draft_text))
     seen: list[str] = []
     for number in _NUMBER.findall(without_ask):
         if number not in page_numbers and number not in seen:
             seen.append(number)
+    for match in _WORD_QUANTITY.finditer(without_ask):
+        phrase = match.group(0).lower()
+        if phrase not in page and phrase not in seen:
+            seen.append(phrase)
     return tuple(seen)
 
 
@@ -362,7 +383,7 @@ def _check_numbers(case: EvalCase) -> CheckResult:
     invented = invented_numbers(_combined(case), case.page_text)
     if invented:
         listed = ", ".join(invented)
-        return CheckResult("invented_number", False, f"digits not on the page: {listed}")
+        return CheckResult("invented_number", False, f"quantities not on the page: {listed}")
     return CheckResult(
         "invented_number", True, "every digit is on the page or is the 15-minute ask"
     )

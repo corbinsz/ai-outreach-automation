@@ -31,7 +31,7 @@ Someone reading the repo can also run it. Demo mode exists for that person. It i
 
 These figures come from `make eval` on files in this repo. No model was called, no email was sent, and there are no users. Replies, minutes from a URL to a draft someone will send, and how often a person stops on a real list are still unmeasured. There is no campaign to count.
 
-Prompt version: `2026.11.1`, from `src/prompts.py`. Saved drafts and notes were written by hand. Changing the live prompt does not change these scores until the saved text changes too. The review screen runs the same string checks on the draft in front of you. A failing check does not block confirm.
+Prompt version: `2026.11.2`, from `src/prompts.py`. Saved drafts and notes were written by hand. Changing the live prompt does not change these scores until the saved text changes too. The review screen runs the same string checks on the draft in front of you. A failing check does not block confirm.
 
 ### Saved research notes (2)
 

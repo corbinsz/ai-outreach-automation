@@ -16,6 +16,9 @@ This project is not published as a package. The log records changes that matter 
 - `make demo` is the quickstart. The first run creates the virtualenv, then opens the app. No API key.
 - Hostnames are resolved before a fetch. A private, loopback, or link-local answer is refused. The tests stub DNS.
 - The two professional sample drafts name the company, so the demo checklist passes.
+- Prompt version `2026.11.2`. A live draft that misses the company name, a page detail, a banned phrase, or a clear ask is rewritten once. The rewrite is still a draft.
+- The rubric now catches a spelled quantity with a unit, such as "forty percent", when that phrase is not on the page.
+- Batch mode shows the same checklist and still cannot send.
 - `make eval`: an offline rubric for saved drafts (fact citation, length, banned phrases, invented digits, company name, clear ask) on the demo drafts and 12 fictional company pages. The measured table is in `docs/PRODUCT.md`. The confirm-gate count is from the test-suite scenarios, not from users.
 - Demo mode: two saved companies, saved notes, and saved drafts. `make demo` runs the full review flow with no API key and no network. A practice confirm is stored locally and is not emailed.
 - `make setup` for a virtualenv, dev tools, and a `.env` copied from the example file.

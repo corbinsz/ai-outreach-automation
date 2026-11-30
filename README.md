@@ -47,7 +47,7 @@ Live mode is `make run` after you replace `your-anthropic-api-key` in `.env`. Gm
 - A checklist compares the draft to the page before you send. It warns. It does not send, and it does not block you.
 - Send only after you tick that you read the draft and press Confirm, from your own Gmail, to one address you chose. Live mode does not fill the To field in. A local cap of 20 real sends per day can refuse the send.
 - A local log where you can mark a note opened or replied, and set a follow-up date. Those marks are manual. There is no tracking pixel. Edits use the row id.
-- Demo mode: two fictional companies saved in the repo, so the whole path runs with no API key and no network. Prompt version `2026.11.1` is recorded on live drafts. See [docs/PROMPT.md](docs/PROMPT.md).
+- Demo mode: two fictional companies saved in the repo, so the whole path runs with no API key and no network. Prompt version `2026.11.2` is recorded on live drafts. A live draft that misses the checklist is rewritten once and still is not sent. See [docs/PROMPT.md](docs/PROMPT.md).
 
 ## How it's built
 

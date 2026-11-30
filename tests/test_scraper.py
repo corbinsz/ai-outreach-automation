@@ -437,6 +437,18 @@ class TestPublicUrl:
         monkeypatch.setattr("src.scraper.socket.getaddrinfo", lambda *_args, **_kwargs: [])
         assert "Could not look up" in resolution_block("https://empty.example")
 
+    def test_unreadable_dns_answers_are_a_failed_lookup(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def _blank(host: str, port: int | None, *_args: object, **_kwargs: object) -> list[tuple]:
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (None, 0))]
+
+        monkeypatch.setattr("src.scraper.socket.getaddrinfo", _blank)
+        assert "Could not look up" in resolution_block("https://blank.example")
+
+    def test_a_url_with_no_host_is_refused_without_dns(self) -> None:
+        assert "no host" in resolution_block("http://")
+
 
 class TestFetchGuards:
     def test_missing_content_type_still_accepts_html(self):
@@ -496,6 +508,19 @@ class TestFetchGuards:
         session.get.return_value = _html_response(status=302, location="https://www.acme.com/about")
         result = _fetch_page("https://acme.com", session)
         assert result is None
+        session.get.assert_called_once()
+
+    def test_a_redirect_loop_stops_after_a_few_hops(self) -> None:
+        session = MagicMock()
+        session.get.return_value = _html_response(status=302, location="/again")
+        result = _fetch_page("https://acme.com/start", session)
+        assert result is None
+        assert session.get.call_count == 6
+
+    def test_a_redirect_without_a_location_stops(self) -> None:
+        session = MagicMock()
+        session.get.return_value = _html_response(status=302, location="   ")
+        assert _fetch_page("https://acme.com", session) is None
         session.get.assert_called_once()
 
 

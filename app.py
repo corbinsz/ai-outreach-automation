@@ -699,7 +699,12 @@ def render_single_mode() -> None:
                     st.error(ANTHROPIC_KEY_MESSAGE)
                 else:
                     try:
-                        new_draft = OutreachAgent(config).draft(result.analysis)
+                        page_text = (
+                            result.scraped.raw_text_summary if result.scraped is not None else ""
+                        )
+                        new_draft = OutreachAgent(config).draft(
+                            result.analysis, page_text=page_text
+                        )
                     except Exception as exc:
                         st.error(f"Could not regenerate the draft: {exc}")
                     else:
@@ -903,6 +908,13 @@ def render_batch_mode() -> None:
                 st.markdown(f"**Key Pain Point:** {pain}")
             if item.draft:
                 st.markdown(f"**Email Subject:** {item.draft.subject}")
+                page_text = item.scraped.raw_text_summary if item.scraped is not None else ""
+                company_name = item.analysis.company_name if item.analysis else ""
+                _render_draft_checks(company_name, page_text, item.draft.subject, item.draft.body)
+                st.caption(
+                    "Batch mode does not send. Open Single Outreach and confirm there "
+                    "if you still want to email this one draft."
+                )
                 st.text_area(
                     "Email Body",
                     value=item.draft.body,

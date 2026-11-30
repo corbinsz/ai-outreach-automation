@@ -9,7 +9,7 @@ repo. Bumping this version does not rescore those files. It marks the live
 prompt the review screen is using, so a later change is visible in git.
 """
 
-PROMPT_VERSION = "2026.11.1"
+PROMPT_VERSION = "2026.11.2"
 SAVED_SAMPLE_VERSION = "saved-demo"
 
 # The prompt refuses a made-up sender company. Inferences are allowed only
@@ -116,3 +116,21 @@ Rules:
 - If a note is an inference, you may mention it as a question. Do not state it as a fact.
 - The ask is low-friction, for example "Worth a 15-minute chat?" Do not ask them to book a demo.
 - Return ONLY the JSON object, no markdown formatting or code blocks."""
+
+EMAIL_REPAIR_PROMPT = """The draft below failed these checks: {misses}
+
+Rewrite that one email so those checks pass. Keep the sender name and the tone. Name the company. Use one concrete detail from the page text, in the page's own words, so the email would be false for a different company. Do not add a number, percent, or duration that is not on the page. End with one question that asks for a short conversation. Stay under 200 words.
+
+**Tone/Style:** {tone}
+{tone_description}
+
+**Sender Name:** {sender_name}
+
+**Page text:**
+{page_text}
+
+**Failed subject:** {subject}
+**Failed body:**
+{body}
+
+Return a JSON object with exactly "subject" and "body". Return ONLY the JSON object."""

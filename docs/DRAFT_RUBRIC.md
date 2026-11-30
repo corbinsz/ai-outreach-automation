@@ -36,7 +36,7 @@ There is no live Claude score here. A prompt change is recorded as `PROMPT_VERSI
    - to whom it may concern
    - as per my last email
 
-4. **No invented number.** Every digit string in the subject or body must also appear on the page. "40%" fails when the page never says 40. Numbers written as words ("six weeks") are not checked. That is a hole. The one exception is the ask the drafter prompt already requests: "15-minute" or "15 minutes". Those digits are the meeting length, not a claim about the company.
+4. **No invented number.** Every digit string in the subject or body must also appear on the page. "40%" fails when the page never says 40. A spelled quantity is checked when a number-word other than "one" is followed by a unit, such as "six weeks" or "forty percent". That phrase has to appear on the page. "one definition" is not checked. The ask the drafter prompt already requests is allowed either way: "15-minute", "15 minutes", or "fifteen minutes". Those are the meeting length, not a claim about the company.
 
 5. **Names the company.** The draft must contain the company's first word of four or more letters. "Northwind Analytics" passes when the draft says "Northwind". "Harbor & Pine Goods" passes when it says "Harbor". The full legal name is not required. A draft can cite a real page fact and still fail this check.
 

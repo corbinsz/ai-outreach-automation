@@ -209,6 +209,10 @@ def test_number_allowance_is_only_the_fifteen_minute_ask():
     assert invented_numbers("Worth a 15-minute chat about those 18 seats?", page) == ()
     assert invented_numbers("Open to 15 minutes?", page) == ()
     assert invented_numbers("Sales are up 40% and 40% again.", page) == ("40",)
+    assert invented_numbers("Patients wait six weeks.", "Patients wait six weeks.") == ()
+    assert invented_numbers("Conversion is forty percent.", page) == ("forty percent",)
+    assert invented_numbers("Worth fifteen minutes?", page) == ()
+    assert invented_numbers("There is one definition.", page) == ()
 
 
 def test_citation_can_come_from_the_subject_and_a_missing_fact_is_a_fixture_error():

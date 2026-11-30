@@ -1,6 +1,6 @@
 # Prompt version
 
-Live notes and live drafts are asked for by the text in `src/prompts.py`. `PROMPT_VERSION` is the label for that text. The current version is `2026.11.1`.
+Live notes and live drafts are asked for by the text in `src/prompts.py`. `PROMPT_VERSION` is the label for that text. The current version is `2026.11.2`.
 
 A draft stores the version that produced it. A saved sample stores `saved-demo` instead, because a person wrote that text. The review screen shows the label on the draft. The local log stores it on the send row.
 
@@ -13,6 +13,8 @@ Notes have to separate evidence from inferences.
 - The prompt tells the model not to invent a number, a customer, or a sender company.
 
 The email has to name the company, use one concrete detail from the notes, stay under 200 words, and end with one question that asks for a short conversation. An inference can be a question. It should not be stated as a fact the page said.
+
+If that draft misses the company name, a page detail, a banned phrase, or a clear ask, the drafter asks once more and keeps the version that passes more checks. The second call still returns a draft. It does not send.
 
 ## What the version does not do
 

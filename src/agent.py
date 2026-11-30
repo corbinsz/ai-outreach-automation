@@ -83,8 +83,12 @@ class OutreachAgent:
             model=self.config.llm_model,
         )
 
-    def draft(self, analysis: NeedAnalysis) -> EmailDraft:
-        """Phase 3: Draft a personalized outreach email, or load the saved draft."""
+    def draft(self, analysis: NeedAnalysis, page_text: str = "") -> EmailDraft:
+        """Phase 3: Draft a personalized outreach email, or load the saved draft.
+
+        ``page_text`` lets a live draft be checked against the page. Demo mode
+        ignores it and does not call the model.
+        """
         if self.config.demo_mode:
             return demo_draft(
                 analysis=analysis,
@@ -97,6 +101,7 @@ class OutreachAgent:
             sender_name=self.config.sender_name,
             tone=self.config.tone,
             model=self.config.llm_model,
+            page_text=page_text,
         )
 
     def send(
@@ -162,7 +167,8 @@ class OutreachAgent:
             # Phase 3: Draft
             result.stage = "drafting"
             _log("Phase 3: Drafting outreach email...")
-            result.draft = self.draft(result.analysis)
+            page_text = result.scraped.raw_text_summary if result.scraped is not None else ""
+            result.draft = self.draft(result.analysis, page_text=page_text)
             _log(f'Draft ready: "{result.draft.subject}"')
 
             # Phase 4: Send (only if auto_send)
